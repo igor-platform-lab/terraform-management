@@ -15,6 +15,7 @@ A preparação inicial usa [`bootstrap/main.tf`](../bootstrap/README.md). Este r
 | `templates/account-baseline.yaml` | Recursos CloudFormation a criar nas novas contas. |
 | `10_controltower.tf` | Landing zone 4.0 com o manifest `../landing-zone.json`. |
 | `account-bootstrap/` | Alternativa preservada, fora do fluxo escolhido; possui estado e execução separados. |
+| `examples/roles/` | Proposta de uso do módulo role nas três contas, fora do root ativo e dependente de publicação do módulo ampliado. |
 
 ## O que fica na management account
 
@@ -141,6 +142,8 @@ A validação entre variáveis exige Terraform >= 1.9. O módulo não exporta ou
 
 Pull requests do próprio repositório para `main` executam init, fmt, validate e plan com sessão limitada à policy `ReadOnlyAccess`, sem lock de escrita no estado. PRs de forks não recebem acesso AWS. Push em `main` gera um plano novo e aplica exatamente esse plano no mesmo job. Não há artifact compartilhado entre PR e push; o plano do PR serve para revisão e não é o aplicado após o merge. Uma concurrency group única serializa as execuções deste root.
 
+Atualização de 13/11/2026: após um plan bem-sucedido em PR, o workflow publica sua saída textual como comentário usando actions/github-script, conforme o mecanismo do repositório Workflow. O job recebe pull-requests: write e o wrapper do setup-terraform captura stdout no passo com id plan. O texto é passado por variável de ambiente ao script e limitado a 60.000 caracteres, com aviso para consultar os logs quando truncado. Cada execução bem-sucedida cria um comentário; falhas anteriores ao término do plan não publicam esse comentário. O apply continua gerando e aplicando um plano novo no push para main, sem reutilizar artifact do PR. Nenhuma permissão IAM foi alterada nesta atualização.
+
 O workflow não carrega `.tfvars` locais ignorados pelo Git nem o profile `terraform-management`; usa as credenciais temporárias do runner e os defaults de região, ambiente e tags do provider. O operador do Account Factory é informado por `TF_VAR_control_tower_operator_arn`, alimentado pela variable `CONTROL_TOWER_OPERATOR_ARN = arn:aws:iam::058283627890:user/igor`, correspondente à identidade local consultada.
 
 O estado da management usa S3 e uma chave diferente do estado local do bootstrap. O manifest já contém os IDs das contas de integração. Não houve apply da landing zone nesta adaptação.
@@ -186,3 +189,13 @@ Foram validados YAML, scripts Bash e a limitação do token ao repositório de m
 A entrega reúne o workflow da management, a autenticação de leitura dos módulos por GitHub App, os IDs reais das contas e o backend existente. Os planos binários e os estados locais ficam fora do commit. O secret de organização informado pelo usuário não atende ao repositório privado no plano atual; é necessário cadastrar RELEASE_APP_PRIVATE_KEY como repository secret antes de executar o workflow.
 
 A entrega ainda exige revisão antes de merge: a role administrativa aceita o subject de PR, com limitação ReadOnlyAccess solicitada apenas pelo workflow. O módulo Config bloqueia o init/validate da management, e faltam as roles do Control Tower para aplicar a landing zone. O PR documenta essas pendências e não representa confirmação de CI ou implantação. Nenhuma correção desses pontos foi incluída durante a preparação do commit.
+
+## Proposta de roles multiaccount — 13/11/2026
+
+O módulo role no repositório terraform-modules foi ampliado localmente, com autorização para preparar código e validar sem apply. Ele aceita role_path, confiança em ARNs exatos de roles, anexos de policies gerenciadas, policy customizada opcional e outputs. A forma anterior com serviço e policy customizada permanece aceita. O usuário confirmou que o módulo ainda não havia sido aplicado; os blocos moved foram removidos por não haver estado anterior a migrar.
+
+As chamadas estão em [examples/roles](examples/roles/README.md), separadas do root ativo enquanto a nova versão não estiver publicada. O source continua apontando ao repositório remoto com um marcador explícito de referência a publicar. Não foi inventada uma tag existente nem substituído o source ativo por uma pasta local.
+
+O exemplo propõe as três roles de serviço Control Tower na management e roles dedicadas de leitura nas contas Audit e Log Archive. Providers com AssumeRole usam as OrganizationAccountAccessRole já existentes para a primeira criação nas contas membro; as novas roles confiam somente no ARN da TerraformManagement. Não foi criado OIDC direto nas contas membro, não houve ampliação de sua confiança atual e essas roles não receberam AdministratorAccess.
+
+O módulo e os exemplos foram validados em cópias temporárias, com o source substituído pelo módulo local apenas nessa cópia. terraform validate e oito cenários com provider mock passaram usando AWS 6.64.0 e command=plan. Não houve credenciais/chamadas AWS, plan/apply real, ativação de chamadas no root principal, troca do papel usado pelo workflow, commit, push ou publicação de versão. O guia explica a ordem de integração da landing zone/blueprint e o cuidado com um único proprietário de state para as roles.
