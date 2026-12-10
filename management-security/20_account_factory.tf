@@ -42,7 +42,7 @@ resource "aws_iam_role" "blueprint_access" {
       Effect = "Allow"
       Principal = {
         AWS = [
-          "arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}:role/service-role/AWSControlTowerAdmin",
+          module.AWSControlTowerAdmin.role_arn,
           var.control_tower_operator_arn
         ]
       }
